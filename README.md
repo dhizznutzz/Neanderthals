@@ -1,36 +1,50 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Klinik Panacea — WhatsApp Bot + Clinic Web System
 
-## Getting Started
+A WhatsApp bot for patients of Klinik Panacea Family Clinic (Kuala Lumpur) that handles appointment booking, reminders, walk-in queue position and FAQ answers. A web dashboard for clinic staff to manage bookings, view and add walk-ins, call the next patient in the queue, and edit admin settings and FAQs.
 
-First, run the development server:
+## Stack
+
+- Next.js App Router + TypeScript on Vercel
+- Tailwind + shadcn/ui
+- Supabase (Postgres, Auth, Realtime)
+- Meta WhatsApp Cloud API (Graph API v21.0)
+- ILMU API for AI
+- cron-job.org for reminders
+
+## Getting started
+
+Requires Node 22+.
 
 ```bash
+npm install
+cp .env.example .env.local   # then fill in the values
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Database
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The schema lives in `supabase/migrations/001_init.sql` and mock trial data in
+`supabase/seed.sql`. Both are idempotent and safe to re-run. Apply them in order
+via the Supabase SQL editor on a fresh project.
 
-## Learn More
+The first staff account has to be bootstrapped from the SQL editor, because the
+`staff` insert policy requires an existing admin:
 
-To learn more about Next.js, take a look at the following resources:
+```sql
+insert into public.staff (id, name, role)
+select u.id, 'Your Name', 'admin'
+from auth.users u
+where u.email = 'you@example.com'
+on conflict (id) do update set role = 'admin', name = excluded.name;
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Security notes
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- `.env.local` is gitignored and must never be committed.
+- `SUPABASE_SERVICE_ROLE_KEY` is server-only and must never be used in a client component.
 
-## Deploy on Vercel
+## Data notes
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The trial uses mock patient data only. The system stores no sensitive fields: no IC number, visit reason, symptoms, diagnosis or medication. A patient record is name + phone + appointment time, nothing more.
