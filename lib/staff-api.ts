@@ -15,6 +15,17 @@ export interface StaffActionResult {
   number?: number;
   ahead?: number;
   handoffs?: Handoff[];
+  /** list_feedback: phone (E.164) → when feedback was last sent (ISO). */
+  feedback?: Record<string, string>;
+  reminders?: SentReminder[];
+}
+
+export interface SentReminder {
+  id: string;
+  phone: string;
+  name: string | null;
+  sent_at: string;
+  kind: "24h" | "1h" | "manual";
 }
 
 /** Call the authenticated staff API, attaching the current Supabase access token. */
@@ -40,7 +51,14 @@ export async function staffAction(
       error?: string;
     };
     if (!res.ok) return { ok: false, error: json.error ?? `HTTP ${res.status}` };
-    return { ok: true, number: json.number, ahead: json.ahead, handoffs: json.handoffs };
+    return {
+      ok: true,
+      number: json.number,
+      ahead: json.ahead,
+      handoffs: json.handoffs,
+      feedback: json.feedback,
+      reminders: json.reminders,
+    };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "Request failed" };
   }

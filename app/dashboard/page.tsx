@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CalendarDays, Clock, MessageSquareWarning, UserCheck } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, CalendarDays, Clock, MessageSquareWarning, UserCheck } from "lucide-react";
 import { createBrowserClient } from "@/lib/supabase/client";
 import { staffAction, type Handoff } from "@/lib/staff-api";
 import { formatKL, formatKLTime, klAddDays, klToday } from "@/lib/format";
@@ -41,7 +42,6 @@ export default function OverviewPage() {
   const [rows, setRows] = useState<AppointmentRow[]>([]);
   const [waiting, setWaiting] = useState(0);
   const [handoffs, setHandoffs] = useState<Handoff[]>([]);
-  const [from, setFrom] = useState(klToday());
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +54,7 @@ export default function OverviewPage() {
     const { data, error: queryError } = await supabase
       .from("appointments")
       .select("id, slot_start, status, source, patients ( name, phone )")
-      .gte("slot_start", `${from}T00:00:00+08:00`)
+      .gte("slot_start", `${today}T00:00:00+08:00`)
       .order("slot_start", { ascending: true })
       .limit(300);
 
@@ -73,7 +73,7 @@ export default function OverviewPage() {
     setHandoffs(handoffResult.handoffs ?? []);
 
     setLoading(false);
-  }, [from, today]);
+  }, [today]);
 
   useEffect(() => {
     // Load once on mount, and again whenever the date filter changes.
@@ -126,6 +126,12 @@ export default function OverviewPage() {
     [active, today]
   );
 
+  /** Every appointment today, cancelled ones included, for the day's list. */
+  const todayAll = useMemo(
+    () => rows.filter((r) => klDayOf(r.slot_start) === today),
+    [rows, today]
+  );
+
   /** Next seven KL days, counting only appointments that are still going ahead. */
   const sevenDays: Bar[] = useMemo(() => {
     const out: Bar[] = [];
@@ -158,12 +164,9 @@ export default function OverviewPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div>
-        <h1 className="text-xl font-semibold text-[var(--panacea-navy)]">Overview</h1>
-        <p className="text-sm text-[var(--panacea-ink-muted)]">
-          Live clinic activity. Updates automatically as bookings and the queue change.
-        </p>
-      </div>
+      <p className="text-sm text-[var(--panacea-ink-muted)]">
+        Live clinic activity. Updates automatically as bookings and the queue change.
+      </p>
 
       {error ? (
         <p className="rounded-md border border-[var(--chart-no-show)] bg-red-50 px-3 py-2 text-sm text-[var(--chart-no-show)]">
@@ -250,29 +253,26 @@ export default function OverviewPage() {
 
         <Panel
           title="Status breakdown"
-          description={`All ${rows.length} appointments from ${from} onwards.`}
+          description={`All ${rows.length} appointments from today onwards.`}
         >
           <StatusBars data={statusData} />
         </Panel>
       </div>
 
       <Panel
-        title="Appointment list"
+        title="Today's appointments"
         description="Cancelling notifies the patient on WhatsApp and clears their reminders."
         action={
-          <div className="flex items-end gap-2">
-            <label className="flex flex-col gap-1 text-xs text-[var(--panacea-ink-muted)]">
-              From
-              <input
-                type="date"
-                value={from}
-                onChange={(e) => setFrom(e.target.value)}
-                className="h-9 rounded-md border border-[var(--panacea-line)] bg-white px-2 text-sm text-[var(--panacea-navy)]"
-              />
-            </label>
+          <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
               {loading ? "Loading…" : "Refresh"}
             </Button>
+            <Link
+              href="/dashboard/appointments"
+              className="inline-flex h-8 items-center gap-1 rounded-md bg-[var(--panacea-cyan-deep)] px-3 text-sm font-medium text-white hover:opacity-90"
+            >
+              See all <ArrowRight size={14} />
+            </Link>
           </div>
         }
       >
@@ -280,7 +280,7 @@ export default function OverviewPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>When</TableHead>
+                <TableHead>Time</TableHead>
                 <TableHead>Patient</TableHead>
                 <TableHead>Phone</TableHead>
                 <TableHead>Source</TableHead>
@@ -289,19 +289,19 @@ export default function OverviewPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.length === 0 && !loading ? (
+              {todayAll.length === 0 && !loading ? (
                 <TableRow>
                   <TableCell colSpan={6} className="py-8 text-center text-[var(--panacea-ink-muted)]">
-                    No appointments from this date onwards.
+                    No appointments today.
                   </TableCell>
                 </TableRow>
               ) : null}
-              {rows.map((row) => {
+              {todayAll.map((row) => {
                 const style = STATUS_STYLE[row.status];
                 return (
                   <TableRow key={row.id}>
                     <TableCell className="whitespace-nowrap text-[var(--panacea-navy)]">
-                      {formatKL(row.slot_start)}
+                      {formatKLTime(row.slot_start)}
                     </TableCell>
                     <TableCell>{row.patients?.name ?? "—"}</TableCell>
                     <TableCell className="whitespace-nowrap">

@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Klinik Panacea",
+  title: "Panacea Family Clinic",
   description:
     "Appointment booking, walk-in queue and clinic management for Klinik Panacea Family Clinic, Kuala Lumpur.",
 };

@@ -9,7 +9,9 @@ interface GraphSendResponse {
   messages?: { id?: string }[];
 }
 
-export async function sendWhatsApp(to: string, body: string): Promise<void> {
+/** Send a text message. Never throws; resolves true only if Meta accepted it. */
+export async function sendWhatsApp(to: string, body: string): Promise<boolean> {
+  let accepted = false;
   try {
     const token = process.env.WA_TOKEN;
     const phoneNumberId = process.env.WA_PHONE_NUMBER_ID;
@@ -36,6 +38,7 @@ export async function sendWhatsApp(to: string, body: string): Promise<void> {
 
     let waMessageId: string | null = null;
     if (res.ok) {
+      accepted = true;
       const json = (await res.json()) as GraphSendResponse;
       waMessageId = json.messages?.[0]?.id ?? null;
     } else {
@@ -63,4 +66,5 @@ export async function sendWhatsApp(to: string, body: string): Promise<void> {
   } catch (err) {
     console.error("[sendWhatsApp] send failed", err);
   }
+  return accepted;
 }

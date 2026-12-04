@@ -121,12 +121,9 @@ export default function QueuePage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div>
-        <h1 className="text-xl font-semibold text-[var(--panacea-navy)]">Walk-in queue</h1>
-        <p className="text-sm text-[var(--panacea-ink-muted)]">
-          {today} · updates live as patients join from WhatsApp.
-        </p>
-      </div>
+      <p className="text-sm text-[var(--panacea-ink-muted)]">
+        Updates live as patients join from WhatsApp.
+      </p>
 
       {message ? (
         <p className="rounded-md border border-[var(--chart-completed)] bg-green-50 px-3 py-2 text-sm text-[var(--chart-completed)]">

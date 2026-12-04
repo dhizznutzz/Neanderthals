@@ -1,8 +1,11 @@
 import { createServerClient } from "@/lib/supabase/server";
-import { formatKL } from "@/lib/clinic";
+import { formatKL, getSettings } from "@/lib/clinic";
+import { formatKLDate } from "@/lib/format";
+import { FEEDBACK_MARKER, feedbackMessage } from "@/lib/feedback";
+import { MANUAL_REMINDER_MARKER, manualReminderMessage } from "@/lib/reminder-message";
 import { sendWhatsApp } from "@/lib/whatsapp";
 import { callNext, joinQueue, setQueueStatus } from "@/lib/queue";
-import { listHandoffs, resumeBot } from "@/lib/handoff";
+import { contactSentence, listHandoffs, resumeBot } from "@/lib/handoff";
 
 /**
  * Staff actions that must run server-side, because they send WhatsApp messages
@@ -43,6 +46,9 @@ interface Body {
   status?: string;
   name?: string;
   phone?: string | null;
+  visited_at?: string;
+  from?: string;
+  to?: string;
 }
 
 export async function POST(req: Request): Promise<Response> {
@@ -160,6 +166,168 @@ export async function POST(req: Request): Promise<Response> {
       }
 
       return Response.json({ ok: true });
+    }
+
+    case "send_feedback": {
+      const phone = body.phone?.trim();
+      const name = body.name?.trim();
+      if (!phone || !name || !body.visited_at) {
+        return Response.json(
+          { error: "phone, name and visited_at required" },
+          { status: 400 }
+        );
+      }
+      if (!/^\+[1-9][0-9]{7,14}$/.test(phone)) {
+        return Response.json({ error: "invalid phone number" }, { status: 400 });
+      }
+      const visited = new Date(body.visited_at);
+      if (Number.isNaN(visited.getTime())) {
+        return Response.json({ error: "invalid visited_at" }, { status: 400 });
+      }
+
+      let clinicName = "Panacea Family Clinic";
+      try {
+        clinicName = (await getSettings()).clinic_name;
+      } catch (err) {
+        console.error("[staff] clinic settings unavailable, using default name", err);
+      }
+
+      const sent = await sendWhatsApp(
+        phone,
+        feedbackMessage(name, clinicName, formatKLDate(visited.toISOString()))
+      );
+      if (!sent) {
+        return Response.json(
+          { error: "WhatsApp did not accept the message. Check the WhatsApp settings." },
+          { status: 502 }
+        );
+      }
+      return Response.json({ ok: true });
+    }
+
+    case "list_feedback": {
+      // message_log is service-role only; return just phone + when feedback was
+      // last sent, newest first, so the dashboard can show "Sent <date>".
+      const { data, error } = await supabase
+        .from("message_log")
+        .select("phone, created_at")
+        .eq("direction", "out")
+        .ilike("body", `%${FEEDBACK_MARKER}%`)
+        .order("created_at", { ascending: false })
+        .limit(1000);
+      if (error) {
+        console.error("[staff] list_feedback failed", error.message);
+        return Response.json({ error: "could not load feedback history" }, { status: 500 });
+      }
+      const feedback: Record<string, string> = {};
+      for (const row of (data ?? []) as { phone: string; created_at: string }[]) {
+        feedback[row.phone] ??= row.created_at;
+      }
+      return Response.json({ ok: true, feedback });
+    }
+
+    case "send_reminder": {
+      if (!body.id) return Response.json({ error: "id required" }, { status: 400 });
+
+      const { data: appt, error: apptError } = await supabase
+        .from("appointments")
+        .select("slot_start, status, patients ( name, phone )")
+        .eq("id", body.id)
+        .maybeSingle();
+      if (apptError || !appt) {
+        return Response.json({ error: "appointment not found" }, { status: 404 });
+      }
+      const row = appt as unknown as {
+        slot_start: string;
+        status: string;
+        patients: { name: string; phone: string } | null;
+      };
+      if (row.status !== "booked" && row.status !== "confirmed") {
+        return Response.json(
+          { error: "only waiting or confirmed appointments can be reminded" },
+          { status: 400 }
+        );
+      }
+      if (new Date(row.slot_start).getTime() < Date.now()) {
+        return Response.json({ error: "this appointment has already passed" }, { status: 400 });
+      }
+      if (!row.patients?.phone) {
+        return Response.json({ error: "patient has no phone number" }, { status: 400 });
+      }
+
+      let clinicName = "Panacea Family Clinic";
+      try {
+        clinicName = (await getSettings()).clinic_name;
+      } catch (err) {
+        console.error("[staff] clinic settings unavailable, using default name", err);
+      }
+
+      const sent = await sendWhatsApp(
+        row.patients.phone,
+        manualReminderMessage(
+          row.patients.name,
+          clinicName,
+          formatKL(row.slot_start),
+          contactSentence()
+        )
+      );
+      if (!sent) {
+        return Response.json(
+          { error: "WhatsApp did not accept the message. Check the WhatsApp settings." },
+          { status: 502 }
+        );
+      }
+      return Response.json({ ok: true });
+    }
+
+    case "list_reminders": {
+      // Reminders already sent. The cron job nulls reminder_*_at once it sends,
+      // so the outgoing message_log (service-role only) is the only record left.
+      const from = body.from ? new Date(body.from) : null;
+      const to = body.to ? new Date(body.to) : null;
+      if (!from || !to || Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) {
+        return Response.json({ error: "from and to required" }, { status: 400 });
+      }
+
+      const { data, error } = await supabase
+        .from("message_log")
+        .select("id, phone, body, created_at")
+        .eq("direction", "out")
+        .like("body", "Reminder:%")
+        .gte("created_at", from.toISOString())
+        .lt("created_at", to.toISOString())
+        .order("created_at", { ascending: true })
+        .limit(2000);
+      if (error) {
+        console.error("[staff] list_reminders failed", error.message);
+        return Response.json({ error: "could not load sent reminders" }, { status: 500 });
+      }
+
+      const rows = (data ?? []) as { id: string; phone: string; body: string; created_at: string }[];
+      const phones = [...new Set(rows.map((r) => r.phone))];
+      const names = new Map<string, string>();
+      if (phones.length > 0) {
+        const { data: people } = await supabase
+          .from("patients")
+          .select("name, phone")
+          .in("phone", phones);
+        for (const p of (people ?? []) as { name: string; phone: string }[]) {
+          names.set(p.phone, p.name);
+        }
+      }
+
+      const reminders = rows.map((r) => ({
+        id: r.id,
+        phone: r.phone,
+        name: names.get(r.phone) ?? null,
+        sent_at: r.created_at,
+        kind: r.body.includes(MANUAL_REMINDER_MARKER)
+          ? "manual"
+          : r.body.includes("in about an hour")
+            ? "1h"
+            : "24h",
+      }));
+      return Response.json({ ok: true, reminders });
     }
 
     case "list_handoffs": {

@@ -6,6 +6,7 @@ import { createBrowserClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Panel } from "@/components/ui/panel";
+import { DoctorsPanel } from "./doctors-panel";
 
 interface OpenWindow {
   open: string;
@@ -156,12 +157,9 @@ export default function AdminPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div>
-        <h1 className="text-xl font-semibold text-[var(--panacea-navy)]">Admin</h1>
-        <p className="text-sm text-[var(--panacea-ink-muted)]">
-          Opening hours drive the slots the bot offers. FAQ answers are what patients receive.
-        </p>
-      </div>
+      <p className="text-sm text-[var(--panacea-ink-muted)]">
+        Opening hours drive the slots the bot offers. FAQ answers are what patients receive.
+      </p>
 
       {status ? (
         <p className="rounded-md border border-[var(--chart-completed)] bg-green-50 px-3 py-2 text-sm text-[var(--chart-completed)]">
@@ -274,6 +272,8 @@ export default function AdminPage() {
           </div>
         )}
       </Panel>
+
+      <DoctorsPanel />
 
       <Panel
         title="FAQs"

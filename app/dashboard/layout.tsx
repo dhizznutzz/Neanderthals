@@ -1,10 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import {
+  CalendarCheck,
+  CalendarDays,
+  ChevronDown,
+  ListOrdered,
+  LogOut,
+  LayoutDashboard,
+  Settings,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
 import { createBrowserClient } from "@/lib/supabase/client";
+import { klToday, weekdayFor } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 
 /**
@@ -19,17 +31,44 @@ export interface StaffProfile {
   role: string;
 }
 
-const NAV = [
-  { href: "/dashboard", label: "Overview" },
-  { href: "/dashboard/queue", label: "Walk-in queue" },
-  { href: "/dashboard/admin", label: "Admin" },
+const NAV: { href: string; label: string; icon: LucideIcon }[] = [
+  { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
+  { href: "/dashboard/queue", label: "Walk-in queue", icon: ListOrdered },
+  { href: "/dashboard/appointments", label: "Appointments", icon: CalendarCheck },
+  { href: "/dashboard/calendar", label: "Calendar", icon: CalendarDays },
+  { href: "/dashboard/patients", label: "Past patients", icon: Users },
+  { href: "/dashboard/admin", label: "Admin", icon: Settings },
 ];
+
+/** Sub-pages (e.g. /dashboard/patients/<id>) belong to their section's tab. */
+function isActive(href: string, pathname: string): boolean {
+  return pathname === href || (href !== "/dashboard" && pathname.startsWith(`${href}/`));
+}
+
+function pageTitle(pathname: string): string {
+  if (/^\/dashboard\/patients\/[^/]+/.test(pathname)) return "Patient record";
+  return NAV.find((item) => isActive(item.href, pathname))?.label ?? "Dashboard";
+}
+
+function initials(name: string | undefined): string {
+  if (!name) return "?";
+  const parts = name.trim().split(/\s+/);
+  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
+}
+
+/** Today's opening hours from clinic settings, e.g. "Open today 09:00–21:00". */
+function todayHoursLabel(openHours: Record<string, { open: string; close: string } | null>): string {
+  const window = openHours[weekdayFor(klToday())];
+  return window ? `Open today ${window.open}–${window.close}` : "Closed today";
+}
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const [staff, setStaff] = useState<StaffProfile | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "not_staff">("loading");
+  const [hours, setHours] = useState<string | null>(null);
+  const [todayLabel, setTodayLabel] = useState("");
 
   const load = useCallback(async () => {
     const supabase = createBrowserClient();
@@ -51,6 +90,29 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     }
     setStaff(data as StaffProfile);
     setStatus("ready");
+
+    setTodayLabel(
+      new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kuala_Lumpur",
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      }).format(new Date())
+    );
+    const { data: settings } = await supabase
+      .from("clinic_settings")
+      .select("open_hours")
+      .eq("id", 1)
+      .maybeSingle();
+    if (settings) {
+      setHours(
+        todayHoursLabel(
+          (settings as { open_hours: Record<string, { open: string; close: string } | null> })
+            .open_hours
+        )
+      );
+    }
   }, [router]);
 
   useEffect(() => {
@@ -108,10 +170,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   );
 
   return (
-    <div className="min-h-screen bg-[var(--panacea-tint)]">
-      <header className="border-b border-[var(--panacea-line)] bg-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-          <Link href="/dashboard" className="flex items-center gap-2.5">
+    <div className="min-h-screen bg-[var(--panacea-tint)] md:flex">
+      {/* Side tabs on desktop; collapses to a top bar on small screens. */}
+      <aside className="border-b border-[var(--panacea-line)] bg-white md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:border-r md:border-b-0">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 md:h-full md:flex-col md:flex-nowrap md:items-stretch md:gap-6 md:py-5">
+          <Link href="/dashboard" className="flex items-center gap-2.5 md:px-1">
             <Image
               src="/logo.jpg"
               alt="Klinik Panacea"
@@ -122,54 +185,150 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             />
             <span className="leading-tight">
               <span className="block text-sm font-semibold tracking-wide text-[var(--panacea-navy)]">
-                KLINIK PANACEA
+                PANACEA FAMILY CLINIC
               </span>
               <span className="block text-[11px] uppercase tracking-wider text-[var(--panacea-ink-muted)]">
-                Family Clinic
+                ECOSKY
               </span>
             </span>
           </Link>
 
-          <nav className="flex flex-wrap items-center gap-1">
+          <nav className="flex flex-wrap items-center gap-1 md:flex-col md:items-stretch">
             {nav.map((item) => {
-              const active = pathname === item.href;
+              const active = isActive(item.href, pathname);
+              const Icon = item.icon;
               return (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={
+                  aria-current={active ? "page" : undefined}
+                  className={`flex items-center gap-2.5 rounded-md px-3 py-1.5 text-sm font-medium md:py-2 ${
                     active
-                      ? "rounded-md bg-[var(--panacea-cyan-deep)] px-3 py-1.5 text-sm font-medium text-white"
-                      : "rounded-md px-3 py-1.5 text-sm font-medium text-[var(--panacea-navy)] transition-colors hover:bg-[var(--panacea-tint)]"
-                  }
+                      ? "bg-[var(--panacea-cyan-deep)] text-white"
+                      : "text-[var(--panacea-navy)] transition-colors hover:bg-[var(--panacea-tint)]"
+                  }`}
                 >
+                  <Icon
+                    size={17}
+                    aria-hidden
+                    className={active ? "shrink-0" : "shrink-0 text-[var(--panacea-cyan-deep)]"}
+                  />
                   {item.label}
                 </Link>
               );
             })}
           </nav>
+        </div>
+      </aside>
 
-          <div className="ml-auto flex items-center gap-2.5">
-            <span className="hidden text-sm text-[var(--panacea-navy)] sm:inline">
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Page name and today's date on the left; signed-in user on the right. */}
+        <header className="sticky top-0 z-10 flex items-center gap-3 border-b border-[var(--panacea-line)] bg-white px-4 py-2.5 sm:px-6">
+          <div className="min-w-0">
+            {/* The page's main heading; patient records add the patient's name below. */}
+            <h1 className="truncate text-base font-semibold text-[var(--panacea-navy)]">
+              {pageTitle(pathname)}
+            </h1>
+            <p className="truncate text-xs text-[var(--panacea-ink-muted)]">
+              {todayLabel}
+              {hours ? (
+                <>
+                  <span aria-hidden> · </span>
+                  <span
+                    className={
+                      hours === "Closed today"
+                        ? "font-medium text-[var(--chart-no-show)]"
+                        : "font-medium text-[var(--chart-completed)]"
+                    }
+                  >
+                    {hours}
+                  </span>
+                </>
+              ) : null}
+            </p>
+          </div>
+          <AccountMenu staff={staff} onSignOut={signOut} />
+        </header>
+
+        <main className="mx-auto w-full max-w-6xl min-w-0 p-4 sm:p-6">{children}</main>
+      </div>
+    </div>
+  );
+}
+
+/** Initials button that opens a small menu with the user's name, role and sign out. */
+function AccountMenu({
+  staff,
+  onSignOut,
+}: {
+  staff: StaffProfile | null;
+  onSignOut: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointer(e: PointerEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={ref} className="relative ml-auto shrink-0">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`Account menu for ${staff?.name ?? "user"}`}
+        onClick={() => setOpen((v) => !v)}
+        className="flex items-center gap-1.5 rounded-full p-0.5 pr-1.5 transition-colors hover:bg-[var(--panacea-tint)]"
+      >
+        <span className="flex size-9 items-center justify-center rounded-full bg-[var(--panacea-navy)] text-sm font-semibold text-white">
+          {initials(staff?.name)}
+        </span>
+        <ChevronDown size={15} className="text-[var(--panacea-ink-muted)]" aria-hidden />
+      </button>
+
+      {open ? (
+        <div
+          role="menu"
+          className="absolute right-0 mt-2 w-56 rounded-lg border border-[var(--panacea-line)] bg-white p-1.5 shadow-lg"
+        >
+          <div className="px-2.5 py-2">
+            <p className="truncate text-sm font-semibold text-[var(--panacea-navy)]">
               {staff?.name}
-            </span>
+            </p>
             <span
-              className={
+              className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide ${
                 staff?.role === "admin"
-                  ? "rounded-full bg-[var(--panacea-navy)] px-2.5 py-0.5 text-[11px] font-medium uppercase tracking-wide text-white"
-                  : "rounded-full bg-[var(--panacea-tint)] px-2.5 py-0.5 text-[11px] font-medium uppercase tracking-wide text-[var(--panacea-navy)]"
-              }
+                  ? "bg-[var(--panacea-navy)] text-white"
+                  : "bg-[var(--panacea-tint)] text-[var(--panacea-navy)]"
+              }`}
             >
               {staff?.role}
             </span>
-            <Button variant="outline" size="sm" onClick={signOut}>
-              Sign out
-            </Button>
           </div>
+          <div className="my-1 h-px bg-[var(--panacea-line)]" />
+          <button
+            type="button"
+            role="menuitem"
+            onClick={onSignOut}
+            className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm text-[var(--panacea-navy)] hover:bg-[var(--panacea-tint)]"
+          >
+            <LogOut size={15} aria-hidden /> Sign out
+          </button>
         </div>
-      </header>
-
-      <main className="mx-auto max-w-6xl p-4 sm:p-6">{children}</main>
+      ) : null}
     </div>
   );
 }
