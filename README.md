@@ -18,10 +18,50 @@ Requires Node 22+.
 ```bash
 npm install
 cp .env.example .env.local   # then fill in the values
+npm run check-env            # tells you exactly what is missing and where to get it
 npm run dev
 ```
 
 Open http://localhost:3000.
+
+## Onboarding a new developer
+
+`.env.local` is gitignored and must stay that way, so a fresh clone has no
+credentials. **Do not pass secrets around in chat.** Each developer gets their own
+access to each source instead:
+
+**Supabase (the three variables you actually need to develop)** — ask the project
+owner to invite you to the Supabase organisation. Then read them yourself from
+**Project Settings > API** and **Project Settings > API Keys**:
+
+- `NEXT_PUBLIC_SUPABASE_URL` — Project URL
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY` — the publishable key (`sb_publishable_...`)
+- `SUPABASE_SERVICE_ROLE_KEY` — create your own secret key (`sb_secret_...`)
+
+The whole team shares one Supabase project, so you will see each other's test
+bookings. That is intended — it keeps the schema from drifting.
+
+**WhatsApp** — ask to be added to the Meta app under **App Roles > Roles** as a
+developer. You can then read the App Secret and generate your own token. Your phone
+number also has to be on the allowed-recipients list to receive anything.
+
+**The rest** — `CRON_SECRET` is any random string you pick locally.
+`CLERK_WHATSAPP_NUMBER` is just a phone number, not a secret. `ILMU_API_KEY` is
+optional; without it FAQ answers fall back to keyword matching.
+
+**If the project is on a Vercel Pro team**, `vercel link && vercel env pull .env.local`
+fetches everything in one command and is by far the easiest route. On a Hobby
+account collaborators are not supported, so use the per-source access above.
+
+### What runs without credentials
+
+- No variables at all: the landing page works. Nothing else does.
+- Supabase variables only: sign-in, the dashboard, appointments, queue and admin
+  all work. The WhatsApp bot cannot send.
+- Everything except `ILMU_API_KEY`: fully working; FAQ answers use the non-AI
+  fallback.
+
+Run `npm run check-env` at any point to see which group you are in.
 
 ## Database
 

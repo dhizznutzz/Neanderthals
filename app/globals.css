@@ -128,3 +128,33 @@
     @apply font-sans;
   }
 }
+/* ===== Klinik Panacea brand =====
+   Palette taken from the clinic logo: cyan mark on deep navy wordmark, white
+   ground. Light-only by deliberate choice: this is clinic software used in a
+   brightly lit room, and the brand is a white-and-blue identity.
+
+   The chart colours below were validated with the dataviz palette checker on a
+   white surface. All six checks pass: lightness band, chroma floor, CVD
+   separation, normal-vision floor (worst adjacent pair deltaE 15.9), and
+   contrast >= 3:1. Do not substitute colours here without re-running it. */
+:root {
+  --panacea-navy: #2a2a6e;
+  --panacea-navy-deep: #1e1e52;
+  --panacea-cyan: #27bfd4;
+  --panacea-cyan-deep: #0e96af;
+  --panacea-tint: #eff9fb;
+  --panacea-line: #d7edf2;
+  --panacea-ink-muted: #5b6b78;
+
+  /* shadcn tokens repointed at the brand so Button and Badge inherit it */
+  --primary: #0e96af;
+  --primary-foreground: #ffffff;
+  --ring: #27bfd4;
+
+  /* validated status palette */
+  --chart-booked: #3b5bdb;
+  --chart-confirmed: #0e96af;
+  --chart-completed: #2f9e44;
+  --chart-cancelled: #9c36b5;
+  --chart-no-show: #c92a2a;
+}
