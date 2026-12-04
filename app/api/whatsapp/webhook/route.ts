@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { createServerClient } from "@/lib/supabase/server";
 import { normalisePhone, sendWhatsApp } from "@/lib/whatsapp";
+import { handleMedia, handleMessage } from "@/lib/conversation";
 
 // cacheComponents in next.config.ts forbids the `runtime`/`dynamic` segment
 // configs here. The Node.js runtime is the default, and reading req.url /
@@ -101,11 +102,18 @@ export async function POST(req: Request): Promise<Response> {
         if (!value?.messages) continue;
 
         for (const message of value.messages) {
-          if (message.type !== "text") continue;
+          if (!message.id || !message.from) continue;
+
+          const isText = message.type === "text";
           const text = message.text?.body;
-          if (!message.id || !message.from || text === undefined) continue;
+          if (isText && text === undefined) continue;
 
           const phone = normalisePhone(message.from);
+
+          // Non-text messages are logged by type only. We never store or fetch the
+          // media itself: it could contain anything, and the no-sensitive-fields
+          // rule means the clinic reads it in WhatsApp, not here.
+          const logBody = isText ? (text as string) : `[${message.type}]`;
 
           // Dedupe by insert: the unique constraint on wa_message_id is the lock.
           const supabase = createServerClient();
@@ -113,7 +121,7 @@ export async function POST(req: Request): Promise<Response> {
             wa_message_id: message.id,
             phone,
             direction: "in",
-            body: text,
+            body: logBody,
           });
 
           if (error) {
@@ -122,7 +130,20 @@ export async function POST(req: Request): Promise<Response> {
             continue;
           }
 
-          await sendWhatsApp(phone, `Echo: ${text}`);
+          // The state machine owns the reply. It never depends on the AI call for
+          // booking, queue or reminders. A null reply means stay silent — the
+          // patient is mid-conversation with a human.
+          let reply: string | null;
+          try {
+            reply = isText
+              ? await handleMessage(phone, text as string)
+              : await handleMedia(phone, message.type);
+          } catch (replyError) {
+            console.error("[webhook] conversation failed", replyError);
+            reply =
+              "Sorry, something went wrong on our side. Please try again, or call the clinic.";
+          }
+          if (reply) await sendWhatsApp(phone, reply);
         }
       }
     }

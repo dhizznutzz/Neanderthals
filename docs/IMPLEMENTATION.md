@@ -3,8 +3,11 @@
 How every external service is wired in, how each build phase fits together, and the
 specific traps that have already cost us time. Written for whoever picks this up next.
 
-**Status as of 4 Dec 2026:** Phases 1–3 complete, verified and pushed. Phase 4 (deploy)
-in progress. Phases 5+ not started.
+**Status as of 4 Dec 2026:** Phases 1–3 and 5–9 built and verified end to end against the
+live Supabase project. Phase 4 (deploy) is the only one outstanding, blocked on a Vercel
+login and the Meta dashboard configuration. Two integrations are wired but not yet live:
+ILMU (no API key set, so the non-AI fallback is what currently answers FAQs) and real
+WhatsApp delivery (needs a valid `WA_TOKEN`).
 
 ---
 
@@ -301,44 +304,83 @@ tokens. See §5 for the verification commands actually used.
 No new features. Push to GitHub (done), import to Vercel, set env vars, configure the Meta
 webhook URL and verify token, subscribe to `messages`. See §2.6 and §2.2.
 
-### Phase 5 — Conversation state machine (not started)
+### Phase 5 — Conversation state machine ✅ built
 
-Drive the bot with the `conversations` table: `phone` primary key, `state`, `context` jsonb.
-Each inbound message loads state, handles input, writes the next state. Keep states few and
-explicit — `idle`, `booking_await_date`, `booking_await_slot`, `booking_confirm`.
+`lib/conversation.ts`. State lives in the `conversations` table (`phone` primary key,
+`state`, `context` jsonb). Six states: `idle`, `await_name`, `book_date`, `book_slot`,
+`faq`, `cancel_confirm`. `context` carries only the next step's needs — intent, collected
+name, chosen date, offered slots, the id of the appointment being cancelled. Nothing
+sensitive is ever stored there.
 
-Replace the Phase 3 echo with a router. Keep the signature verification, dedupe and
-always-200 behaviour exactly as they are.
+`menu`, `hi`, `hello`, `start`, `hey` and `0` reset to the main menu from any state, so a
+confused patient is never stuck.
 
-### Phase 6 — Booking and queue (not started)
+The webhook now calls `handleMessage()` instead of echoing. Signature verification, dedupe
+and always-200 behaviour are untouched, and the `handleMessage` call is itself wrapped so a
+state-machine throw still returns 200 with an apology rather than a 500.
 
-Booking: read `clinic_settings.open_hours` and `slot_minutes`, generate candidate slots,
-exclude slots with `max_per_slot` appointments already in non-cancelled status, insert with
-`source = 'whatsapp'`. Set `reminder_24h_at` and `reminder_1h_at` at insert time.
+### Phase 6 — Booking and queue ✅ built
 
-Queue: `queue_entries` is keyed `unique (queue_date, number)`. Allocate the next number per
-day. "Position in queue" is the count of `waiting` entries ahead of yours.
+`lib/clinic.ts` and `lib/queue.ts`.
 
-Must work with zero AI involvement.
+Booking reads `open_hours` and `slot_minutes`, generates candidate slots in KL local time,
+drops anything in the past (five minutes of slack), and excludes slots already holding
+`max_per_slot` non-cancelled appointments. Capacity is re-checked at commit time, because
+the patient may have taken minutes to choose — if the slot went while they were deciding,
+they get the refreshed list rather than a double booking. `reminder_24h_at` and
+`reminder_1h_at` are stamped at insert.
 
-### Phase 7 — Reminders cron (not started)
+Queue numbers are allocated per `queue_date` using the `unique (queue_date, number)`
+constraint as the lock: on a `23505` collision it re-reads the maximum and retries, up to
+five times. Re-joining when already waiting returns the existing position instead of
+creating a second entry. Position is the count of `waiting` entries with a lower number.
 
-`app/api/cron/reminders/route.ts`, guarded by `CRON_SECRET`, called every 15 minutes by
-cron-job.org. Claim due rows, send, stamp the reminder column so it never double-sends. See
-§2.5.
+Neither path calls the AI.
 
-### Phase 8 — Staff dashboard (not started)
+### Phase 7 — Reminders cron ✅ built
 
-Supabase Auth login, then: list and manage bookings, view and add walk-ins, call next
-patient, and an admin-only screen for `clinic_settings` and `faqs`. Realtime subscriptions on
-`appointments` and `queue_entries`.
+`app/api/cron/reminders/route.ts`, accepts GET and POST, authorised by `CRON_SECRET` via
+either an `Authorization: Bearer` header or a `?secret=` query parameter (cron-job.org finds
+the latter easier).
 
-Read the Cache Components warning in §2.7 before starting. Remember a staff row must exist
-or every table renders empty with no error.
+Idempotency without an extra column: `reminder_24h_at` / `reminder_1h_at` hold the time a
+reminder is *due*, and the row is **claimed by setting that column to null before sending**.
+Overlapping runs therefore cannot double-send. Verified: a run that sent one reminder,
+repeated immediately, sent zero.
 
-### Phase 9 — AI FAQ answers (not started)
+The trade-off is deliberate — if the send fails after the claim, that reminder is skipped
+rather than retried forever. A duplicate reminder is worse than a missed one.
 
-ILMU for FAQ phrasing only, with a verbatim-`faqs` fallback. See §2.4.
+### Phase 8 — Staff dashboard ✅ built
+
+`app/login/page.tsx`, `app/dashboard/layout.tsx` and three screens: appointments, walk-in
+queue, admin.
+
+**Architectural decision:** the dashboard is entirely **client-side**, using the browser
+client and the publishable key. RLS is the enforcement — a non-staff session reads zero rows
+from every table — so there is no server-component data fetching to reconcile with Cache
+Components, and no `@supabase/ssr` dependency. The layout's auth gate exists to show a
+sensible screen, not to provide security.
+
+Reads and non-notifying writes go straight to Postgres under RLS. Actions that must send
+WhatsApp messages go through `app/api/staff/route.ts`, because `WA_TOKEN` is server-only.
+That route checks authorisation twice over: the bearer token must resolve to a real auth
+user, and that user must have a `staff` row.
+
+Realtime subscriptions on `appointments` and `queue_entries` refresh the tables live.
+
+### Phase 9 — AI FAQ answers ✅ built, not yet live
+
+`lib/ilmu.ts`. `answerQuestion()` never throws and never returns empty. With no
+`ILMU_API_KEY` it goes straight to the fallback; if the call errors, times out (8s) or
+returns empty, it falls back too. The fallback scores keyword overlap against the `faqs`
+table and returns the best match verbatim, or lists the answerable topics.
+
+The system prompt constrains the model to the FAQ list, caps it at three sentences, and
+forbids medical advice, diagnosis, and asking for an IC number or any medical detail.
+
+**Currently answering via the fallback**, because no API key is set. This is hard rule 5
+working as designed rather than a failure.
 
 ---
 
@@ -454,14 +496,29 @@ Real failures hit on this project, with the fix. Read this before debugging anyt
 ```
 app/
   layout.tsx                        root layout, metadata
-  page.tsx                          landing page
-  api/whatsapp/webhook/route.ts     GET handshake + POST handler
+  page.tsx                          landing page + staff sign-in link
+  login/page.tsx                    staff email/password sign in
+  dashboard/
+    layout.tsx                      auth gate, nav, sign out
+    page.tsx                        appointments list and status actions
+    queue/page.tsx                  walk-in queue, add, call next
+    admin/page.tsx                  clinic settings + FAQ editing (admin only)
+  api/
+    whatsapp/webhook/route.ts       GET handshake + POST handler
+    cron/reminders/route.ts         CRON_SECRET-guarded reminder sender
+    staff/route.ts                  authenticated staff actions that send WhatsApp
 components/ui/                      shadcn primitives
 docs/IMPLEMENTATION.md              this file
 lib/
   supabase/server.ts                service role client — server only
-  supabase/client.ts                publishable key client — browser
+  supabase/client.ts                publishable key client — browser, singleton
   whatsapp.ts                       sendWhatsApp + normalisePhone
+  conversation.ts                   the bot state machine
+  clinic.ts                         settings, slot generation, booking
+  queue.ts                          queue allocation, position, call next
+  ilmu.ts                           FAQ answers with non-AI fallback
+  format.ts                         pure KL date helpers — safe in client code
+  staff-api.ts                      client helper for /api/staff
   utils.ts                          cn re-export
 supabase/
   migrations/001_init.sql           schema, RLS, realtime, grants
@@ -469,3 +526,9 @@ supabase/
 .env.example                        variable names only, never values
 next.config.ts                      cacheComponents + partialPrefetching
 ```
+
+**Import boundary worth preserving:** `lib/clinic.ts`, `lib/queue.ts`, `lib/ilmu.ts` and
+`lib/conversation.ts` all import the service role client, so they are **server-only**.
+Never import them from a client component. The pure date helpers were split into
+`lib/format.ts` precisely so the dashboard can format KL times without dragging the service
+role key into the browser bundle.

@@ -1,0 +1,47 @@
+"use client";
+
+import { createBrowserClient } from "@/lib/supabase/client";
+
+export interface Handoff {
+  phone: string;
+  reason: string;
+  since: string | null;
+  name: string | null;
+}
+
+export interface StaffActionResult {
+  ok: boolean;
+  error?: string;
+  number?: number;
+  ahead?: number;
+  handoffs?: Handoff[];
+}
+
+/** Call the authenticated staff API, attaching the current Supabase access token. */
+export async function staffAction(
+  body: Record<string, unknown>
+): Promise<StaffActionResult> {
+  const supabase = createBrowserClient();
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) return { ok: false, error: "Not signed in" };
+
+  try {
+    const res = await fetch("/api/staff", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(body),
+    });
+
+    const json = (await res.json().catch(() => ({}))) as StaffActionResult & {
+      error?: string;
+    };
+    if (!res.ok) return { ok: false, error: json.error ?? `HTTP ${res.status}` };
+    return { ok: true, number: json.number, ahead: json.ahead, handoffs: json.handoffs };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Request failed" };
+  }
+}

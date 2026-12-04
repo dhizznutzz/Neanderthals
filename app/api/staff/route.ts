@@ -1,0 +1,182 @@
+import { createServerClient } from "@/lib/supabase/server";
+import { formatKL } from "@/lib/clinic";
+import { sendWhatsApp } from "@/lib/whatsapp";
+import { callNext, joinQueue, setQueueStatus } from "@/lib/queue";
+import { listHandoffs, resumeBot } from "@/lib/handoff";
+
+/**
+ * Staff actions that must run server-side, because they send WhatsApp messages
+ * and WA_TOKEN is server-only. Plain reads and non-notifying writes are done
+ * straight from the dashboard under RLS.
+ *
+ * Authorisation is checked twice over: the bearer token must resolve to a real
+ * auth user, and that user must have a row in `staff`.
+ */
+
+interface StaffIdentity {
+  userId: string;
+  role: string;
+}
+
+async function requireStaff(req: Request): Promise<StaffIdentity | null> {
+  const header = req.headers.get("authorization");
+  const token = header?.startsWith("Bearer ") ? header.slice(7) : null;
+  if (!token) return null;
+
+  const supabase = createServerClient();
+  const { data: userData, error } = await supabase.auth.getUser(token);
+  if (error || !userData.user) return null;
+
+  const { data: staff } = await supabase
+    .from("staff")
+    .select("role")
+    .eq("id", userData.user.id)
+    .maybeSingle();
+  if (!staff) return null;
+
+  return { userId: userData.user.id, role: (staff as { role: string }).role };
+}
+
+interface Body {
+  action?: string;
+  id?: string;
+  status?: string;
+  name?: string;
+  phone?: string | null;
+}
+
+export async function POST(req: Request): Promise<Response> {
+  const staff = await requireStaff(req);
+  if (!staff) return Response.json({ error: "unauthorised" }, { status: 401 });
+
+  let body: Body;
+  try {
+    body = (await req.json()) as Body;
+  } catch {
+    return Response.json({ error: "bad json" }, { status: 400 });
+  }
+
+  const supabase = createServerClient();
+
+  switch (body.action) {
+    case "call_next": {
+      const { called, nearAlert } = await callNext();
+      if (!called) return Response.json({ ok: true, called: null });
+
+      if (called.phone) {
+        await sendWhatsApp(
+          called.phone,
+          `${called.name}, it is your turn now (queue number ${called.number}). Please come to the counter.`
+        );
+      }
+      if (nearAlert?.phone) {
+        await sendWhatsApp(
+          nearAlert.phone,
+          `${nearAlert.name}, you are nearly up — 2 people ahead of you. Please stay close by.`
+        );
+      }
+      return Response.json({ ok: true, called });
+    }
+
+    case "add_walk_in": {
+      const name = body.name?.trim();
+      if (!name) return Response.json({ error: "name required" }, { status: 400 });
+
+      const phone = body.phone?.trim() ? body.phone.trim() : null;
+      if (phone && !/^\+[1-9][0-9]{7,14}$/.test(phone)) {
+        return Response.json(
+          { error: "phone must be E.164, e.g. +60111000001" },
+          { status: 400 }
+        );
+      }
+
+      const result = await joinQueue(name, phone);
+      if (!result.ok && result.reason === "error") {
+        return Response.json({ error: "could not add to queue" }, { status: 500 });
+      }
+
+      if (result.ok && phone) {
+        await sendWhatsApp(
+          phone,
+          `${name}, you have been added to the walk-in queue at Klinik Panacea. ` +
+            `You are number ${result.number} with ${result.ahead} ahead of you.`
+        );
+      }
+      return Response.json({ ok: true, number: result.number, ahead: result.ahead });
+    }
+
+    case "queue_status": {
+      if (!body.id || !body.status) {
+        return Response.json({ error: "id and status required" }, { status: 400 });
+      }
+      if (!["waiting", "called", "done", "skipped"].includes(body.status)) {
+        return Response.json({ error: "invalid status" }, { status: 400 });
+      }
+      const ok = await setQueueStatus(body.id, body.status);
+      return Response.json({ ok }, { status: ok ? 200 : 500 });
+    }
+
+    case "appointment_status": {
+      if (!body.id || !body.status) {
+        return Response.json({ error: "id and status required" }, { status: 400 });
+      }
+      if (
+        !["booked", "confirmed", "cancelled", "completed", "no_show"].includes(body.status)
+      ) {
+        return Response.json({ error: "invalid status" }, { status: 400 });
+      }
+
+      const { data: appt } = await supabase
+        .from("appointments")
+        .select("slot_start, patients ( name, phone )")
+        .eq("id", body.id)
+        .maybeSingle();
+
+      const patch: Record<string, string | null> = { status: body.status };
+      if (body.status === "cancelled") {
+        patch.reminder_24h_at = null;
+        patch.reminder_1h_at = null;
+      }
+
+      const { error } = await supabase.from("appointments").update(patch).eq("id", body.id);
+      if (error) {
+        console.error("[staff] appointment update failed", error.message);
+        return Response.json({ error: "update failed" }, { status: 500 });
+      }
+
+      if (body.status === "cancelled" && appt) {
+        const row = appt as unknown as {
+          slot_start: string;
+          patients: { name: string; phone: string } | null;
+        };
+        if (row.patients?.phone) {
+          await sendWhatsApp(
+            row.patients.phone,
+            `${row.patients.name}, your appointment at Klinik Panacea on ` +
+              `${formatKL(row.slot_start)} has been cancelled by the clinic. ` +
+              "Send *1* to book another time."
+          );
+        }
+      }
+
+      return Response.json({ ok: true });
+    }
+
+    case "list_handoffs": {
+      // conversations has RLS with no policies, so the dashboard cannot read it
+      // directly. This route is the only way in.
+      const handoffs = await listHandoffs();
+      return Response.json({ ok: true, handoffs });
+    }
+
+    case "resume_bot": {
+      const phone = body.phone?.trim();
+      if (!phone) return Response.json({ error: "phone required" }, { status: 400 });
+      const ok = await resumeBot(phone);
+      return Response.json({ ok }, { status: ok ? 200 : 500 });
+    }
+
+    default:
+      return Response.json({ error: "unknown action" }, { status: 400 });
+  }
+}
