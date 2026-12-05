@@ -6,6 +6,7 @@ import { MANUAL_REMINDER_MARKER, manualReminderMessage } from "@/lib/reminder-me
 import { sendWhatsApp } from "@/lib/whatsapp";
 import { callNext, joinQueue, setQueueStatus } from "@/lib/queue";
 import { contactSentence, listHandoffs, resumeBot } from "@/lib/handoff";
+import { getMessages, render } from "@/lib/messages";
 
 /**
  * Staff actions that must run server-side, because they send WhatsApp messages
@@ -69,16 +70,17 @@ export async function POST(req: Request): Promise<Response> {
       const { called, nearAlert } = await callNext();
       if (!called) return Response.json({ ok: true, called: null });
 
+      const queueMsg = await getMessages();
       if (called.phone) {
         await sendWhatsApp(
           called.phone,
-          `${called.name}, it is your turn now (queue number ${called.number}). Please come to the counter.`
+          render(queueMsg.queue_called, { name: called.name, number: called.number })
         );
       }
       if (nearAlert?.phone) {
         await sendWhatsApp(
           nearAlert.phone,
-          `${nearAlert.name}, you are nearly up — 2 people ahead of you. Please stay close by.`
+          render(queueMsg.queue_near, { name: nearAlert.name })
         );
       }
       return Response.json({ ok: true, called });
@@ -156,11 +158,13 @@ export async function POST(req: Request): Promise<Response> {
           patients: { name: string; phone: string } | null;
         };
         if (row.patients?.phone) {
+          const cancelMsg = await getMessages();
           await sendWhatsApp(
             row.patients.phone,
-            `${row.patients.name}, your appointment at Klinik Panacea on ` +
-              `${formatKL(row.slot_start)} has been cancelled by the clinic. ` +
-              "Send *1* to book another time."
+            render(cancelMsg.appointment_cancelled_by_clinic, {
+              name: row.patients.name,
+              datetime: formatKL(row.slot_start),
+            })
           );
         }
       }

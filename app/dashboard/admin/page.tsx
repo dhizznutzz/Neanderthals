@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Panel } from "@/components/ui/panel";
 import { DoctorsPanel } from "./doctors-panel";
+import { MessagesPanel } from "./messages-panel";
 
 interface OpenWindow {
   open: string;
@@ -274,6 +275,8 @@ export default function AdminPage() {
       </Panel>
 
       <DoctorsPanel />
+
+      <MessagesPanel />
 
       <Panel
         title="FAQs"

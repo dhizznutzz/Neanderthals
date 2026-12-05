@@ -1,6 +1,7 @@
 import { createServerClient } from "@/lib/supabase/server";
 import { sendWhatsApp } from "@/lib/whatsapp";
 import { patientName } from "@/lib/clinic";
+import { getMessages } from "@/lib/messages";
 
 /**
  * Handing a conversation to a human.
@@ -88,11 +89,8 @@ export async function handOff(
 
   if (alreadyWaiting) return null;
 
-  return (
-    "Thanks for your message. One of our clinic staff will look at this and get " +
-    "back to you shortly.\n\n" +
-    "If you would rather use the self-service menu in the meantime, send *menu*."
-  );
+  const msg = await getMessages();
+  return msg.handoff_ack;
 }
 
 /** Forward a message from a patient who is already waiting on staff. */
@@ -162,10 +160,7 @@ export async function resumeBot(phone: string): Promise<boolean> {
     return false;
   }
 
-  await sendWhatsApp(
-    phone,
-    "Thanks for waiting. You can use the self-service menu again — send *menu* " +
-      "to book an appointment, join the walk-in queue, or ask a question."
-  );
+  const msg = await getMessages();
+  await sendWhatsApp(phone, msg.handoff_resumed);
   return true;
 }

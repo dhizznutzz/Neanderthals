@@ -13,6 +13,7 @@ import {
 } from "@/lib/clinic";
 import { joinQueue, positionFor } from "@/lib/queue";
 import { answerQuestion } from "@/lib/ilmu";
+import { getMessages, render, type Messages } from "@/lib/messages";
 import {
   contactSentence,
   forwardToClerk,
@@ -76,26 +77,12 @@ async function saveConversation(phone: string, state: State, context: Context): 
   if (error) console.error("[conversation] save failed", error.message);
 }
 
-function mainMenu(clinicName: string): string {
-  return (
-    `Welcome to ${clinicName}.\n\n` +
-    "1. Book an appointment\n" +
-    "2. Join the walk-in queue\n" +
-    "3. My appointments\n" +
-    "4. Ask a question\n\n" +
-    "Reply with a number, or send *staff* to speak to a person. " +
-    `Send *menu* at any time to start over.\n\n${contactSentence()}`
-  );
+function mainMenu(msg: Messages, clinicName: string): string {
+  return render(msg.menu, { clinic_name: clinicName, contact: contactSentence() });
 }
 
-function dateOptions(): string {
-  return (
-    "Which day?\n\n" +
-    "1. Today\n" +
-    "2. Tomorrow\n" +
-    "3. Day after tomorrow\n\n" +
-    "Or reply with a date as DD/MM."
-  );
+function dateOptions(msg: Messages): string {
+  return msg.ask_date;
 }
 
 /** Parse "1"/"2"/"3" or DD/MM into a KL calendar date, or null. */
@@ -118,14 +105,14 @@ function parseDate(input: string): string | null {
   return candidate < today ? `${year + 1}-${candidate.slice(5)}` : candidate;
 }
 
-function slotList(slots: string[]): string {
+function slotList(msg: Messages, slots: string[]): string {
   const shown = slots.slice(0, MAX_SLOTS_SHOWN);
   const lines = shown.map((iso, i) => `${i + 1}. ${formatKLTime(iso)}`).join("\n");
   const more =
     slots.length > shown.length
       ? `\n\nShowing the first ${shown.length} of ${slots.length} free slots.`
       : "";
-  return `Available times:\n\n${lines}${more}\n\nReply with a number.`;
+  return render(msg.slots, { times: lines, more });
 }
 
 /**
@@ -138,17 +125,22 @@ export async function handleMessage(phone: string, rawText: string): Promise<str
   const text = rawText.trim();
   const lower = text.toLowerCase();
 
-  let settingsName = "Klinik Panacea Family Clinic";
-  try {
-    settingsName = (await getSettings()).clinic_name;
-  } catch (err) {
-    console.error("[conversation] settings unavailable", err);
-  }
+  // Fetched together, not in sequence: the bot already pays a round trip to
+  // Supabase for settings, and the database sits a long way from the function
+  // region, so a second sequential query would be felt in the reply time.
+  const [settings, msg] = await Promise.all([
+    getSettings().catch((err) => {
+      console.error("[conversation] settings unavailable", err);
+      return null;
+    }),
+    getMessages(),
+  ]);
+  const settingsName = settings?.clinic_name ?? "Klinik Panacea Family Clinic";
 
   // Global escape hatches, valid from any state.
   if (["menu", "hi", "hello", "start", "0", "hey"].includes(lower)) {
     await saveConversation(phone, "idle", {});
-    return mainMenu(settingsName);
+    return mainMenu(msg, settingsName);
   }
 
   const { state, context } = await loadConversation(phone);
@@ -172,26 +164,26 @@ export async function handleMessage(phone: string, rawText: string): Promise<str
       }
       const next: Context = { ...context, name: text };
       if (context.intent === "queue") {
-        return finishQueueJoin(phone, text);
+        return finishQueueJoin(msg, phone, text);
       }
       await saveConversation(phone, "book_date", next);
-      return `Thank you, ${text}.\n\n${dateOptions()}`;
+      return `Thank you, ${text}.\n\n${dateOptions(msg)}`;
     }
 
     case "book_date": {
       const date = parseDate(lower);
       if (!date) {
-        return `I did not understand that date.\n\n${dateOptions()}`;
+        return `I did not understand that date.\n\n${dateOptions(msg)}`;
       }
       const slots = await availableSlots(date);
       if (slots.length === 0) {
         return (
           `Sorry, there are no free slots on ${date}. The clinic may be closed that day.\n\n` +
-          dateOptions()
+          dateOptions(msg)
         );
       }
       await saveConversation(phone, "book_slot", { ...context, date, slots });
-      return slotList(slots);
+      return slotList(msg, slots);
     }
 
     case "book_slot": {
@@ -206,7 +198,7 @@ export async function handleMessage(phone: string, rawText: string): Promise<str
       const name = context.name ?? (await patientName(phone));
       if (!name) {
         await saveConversation(phone, "await_name", { ...context, intent: "book" });
-        return "What name should the appointment be under?";
+        return msg.ask_name_booking;
       }
 
       const result = await bookSlot(name, phone, slotStart);
@@ -215,20 +207,17 @@ export async function handleMessage(phone: string, rawText: string): Promise<str
           const fresh = await availableSlots(context.date ?? klToday());
           if (fresh.length === 0) {
             await saveConversation(phone, "book_date", { ...context, slots: undefined });
-            return `Sorry, that slot was just taken and nothing else is free that day.\n\n${dateOptions()}`;
+            return `Sorry, that slot was just taken and nothing else is free that day.\n\n${dateOptions(msg)}`;
           }
           await saveConversation(phone, "book_slot", { ...context, slots: fresh });
-          return `Sorry, that slot was just taken.\n\n${slotList(fresh)}`;
+          return `Sorry, that slot was just taken.\n\n${slotList(msg, fresh)}`;
         }
         await saveConversation(phone, "idle", {});
         return "Something went wrong saving your appointment. Please try again, or call the clinic.";
       }
 
       await saveConversation(phone, "idle", {});
-      return (
-        `Your appointment is confirmed for ${formatKL(result.slotStart)}.\n\n` +
-        "We will remind you a day before and an hour before. Send *menu* for other options."
-      );
+      return render(msg.booking_confirmed, { datetime: formatKL(result.slotStart) });
     }
 
     case "faq": {
@@ -248,7 +237,7 @@ export async function handleMessage(phone: string, rawText: string): Promise<str
         if (!id) return "I could not find that appointment. Send *menu* to start over.";
         const done = await cancelAppointment(id);
         return done
-          ? "Your appointment has been cancelled. Send *menu* to book another."
+          ? msg.cancelled
           : "I could not cancel that appointment. Please call the clinic.";
       }
       await saveConversation(phone, "idle", {});
@@ -261,47 +250,47 @@ export async function handleMessage(phone: string, rawText: string): Promise<str
         const name = await patientName(phone);
         if (!name) {
           await saveConversation(phone, "await_name", { intent: "book" });
-          return "What name should the appointment be under?";
+          return msg.ask_name_booking;
         }
         await saveConversation(phone, "book_date", { name });
-        return dateOptions();
+        return dateOptions(msg);
       }
 
       if (lower === "2") {
         const existing = await positionFor(phone);
         if (existing) {
           await saveConversation(phone, "idle", {});
-          return queuePositionMessage(existing.number, existing.ahead);
+          return queuePositionMessage(msg, existing.number, existing.ahead);
         }
         const name = await patientName(phone);
         if (!name) {
           await saveConversation(phone, "await_name", { intent: "queue" });
-          return "What name should we put on the queue?";
+          return msg.ask_name_queue;
         }
-        return finishQueueJoin(phone, name);
+        return finishQueueJoin(msg, phone, name);
       }
 
       if (lower === "3") {
         const appts = await upcomingFor(phone);
         if (appts.length === 0) {
           await saveConversation(phone, "idle", {});
-          return "You have no upcoming appointments. Reply *1* to book one, or *menu* for options.";
+          return msg.no_appointments;
         }
         const lines = appts.map((a) => `- ${formatKL(a.slot_start)} (${a.status})`).join("\n");
         await saveConversation(phone, "cancel_confirm", { cancelId: appts[0].id });
-        return (
-          `Your upcoming appointments:\n\n${lines}\n\n` +
-          `Reply *yes* to cancel the one on ${formatKL(appts[0].slot_start)}, or *menu* to go back.`
-        );
+        return render(msg.appointments_list, {
+          list: lines,
+          cancel_datetime: formatKL(appts[0].slot_start),
+        });
       }
 
       if (lower === "4") {
         await saveConversation(phone, "faq", {});
-        return "What would you like to know? For example our opening hours, fees, or location.";
+        return msg.faq_prompt;
       }
 
       await saveConversation(phone, "idle", {});
-      return mainMenu(settingsName);
+      return mainMenu(msg, settingsName);
     }
   }
 }
@@ -316,23 +305,30 @@ export async function handleMedia(phone: string, kind: string): Promise<string |
   return handOff(phone, reason, `[${kind} message — open WhatsApp to view]`);
 }
 
-function queuePositionMessage(number: number, ahead: number): string {
-  if (ahead === 0) {
-    return `You are queue number ${number} and you are next. Please be ready.`;
-  }
-  const people = ahead === 1 ? "1 person" : `${ahead} people`;
-  return `You are queue number ${number}. There ${ahead === 1 ? "is" : "are"} ${people} ahead of you.`;
+function queuePositionMessage(msg: Messages, number: number, ahead: number): string {
+  if (ahead === 0) return render(msg.queue_next, { number });
+
+  // The whole phrase is built here rather than in the template, so the editor
+  // never has to encode English singular/plural rules.
+  const people = ahead === 1 ? "is 1 person" : `are ${ahead} people`;
+  return render(msg.queue_position, { number, ahead_phrase: people });
 }
 
-async function finishQueueJoin(phone: string, name: string): Promise<string> {
+async function finishQueueJoin(
+  msg: Messages,
+  phone: string,
+  name: string
+): Promise<string> {
   const result = await joinQueue(name, phone);
   await saveConversation(phone, "idle", {});
 
   if (result.ok) {
-    return `${queuePositionMessage(result.number, result.ahead)}\n\nSend *2* any time to check your position.`;
+    return render(msg.queue_joined, {
+      position: queuePositionMessage(msg, result.number, result.ahead),
+    });
   }
   if (result.reason === "already_waiting" && result.number !== undefined) {
-    return queuePositionMessage(result.number, result.ahead ?? 0);
+    return queuePositionMessage(msg, result.number, result.ahead ?? 0);
   }
   return "Something went wrong joining the queue. Please speak to our front desk.";
 }

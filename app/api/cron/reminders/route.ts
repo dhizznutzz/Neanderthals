@@ -1,7 +1,8 @@
 import { createServerClient } from "@/lib/supabase/server";
-import { formatKL } from "@/lib/clinic";
+import { formatKL, getSettings } from "@/lib/clinic";
 import { sendWhatsApp } from "@/lib/whatsapp";
 import { contactSentence } from "@/lib/handoff";
+import { getMessages, render } from "@/lib/messages";
 
 /**
  * Called by cron-job.org every 15 minutes.
@@ -30,10 +31,17 @@ function authorised(req: Request): boolean {
 
 async function runReminders(
   column: "reminder_24h_at" | "reminder_1h_at",
-  label: string
+  messageKey: "reminder_24h" | "reminder_1h"
 ): Promise<number> {
   const supabase = createServerClient();
   const now = new Date().toISOString();
+
+  // One fetch per run, not per reminder.
+  const [messages, settings] = await Promise.all([
+    getMessages(),
+    getSettings().catch(() => null),
+  ]);
+  const clinicName = settings?.clinic_name ?? "Klinik Panacea";
 
   const { data, error } = await supabase
     .from("appointments")
@@ -68,9 +76,12 @@ async function runReminders(
 
     await sendWhatsApp(
       patient.phone,
-      `Reminder: ${patient.name}, you have an appointment at Klinik Panacea ${label} — ` +
-        `${formatKL(row.slot_start)}.\n\nSend *3* to view or cancel it, or *staff* to ` +
-        `speak to a person. ${contactSentence()}`
+      render(messages[messageKey], {
+        name: patient.name,
+        clinic_name: clinicName,
+        datetime: formatKL(row.slot_start),
+        contact: contactSentence(),
+      })
     );
     sent += 1;
   }
@@ -83,8 +94,8 @@ export async function GET(req: Request): Promise<Response> {
     return Response.json({ error: "unauthorised" }, { status: 401 });
   }
 
-  const sent24h = await runReminders("reminder_24h_at", "tomorrow");
-  const sent1h = await runReminders("reminder_1h_at", "in about an hour");
+  const sent24h = await runReminders("reminder_24h_at", "reminder_24h");
+  const sent1h = await runReminders("reminder_1h_at", "reminder_1h");
 
   return Response.json({
     ok: true,
