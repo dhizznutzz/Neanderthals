@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -64,7 +64,10 @@ function todayHoursLabel(openHours: Record<string, { open: string; close: string
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const pathname = usePathname();
+  // usePathname is deliberately NOT called here. Under cacheComponents, reading
+  // URL data in a client component that wraps a dynamic route (/patients/[id])
+  // fails prerendering unless it sits inside a Suspense boundary. It lives in
+  // NavLinks and PageHeading below, each wrapped in Suspense.
   const [staff, setStaff] = useState<StaffProfile | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "not_staff">("loading");
   const [hours, setHours] = useState<string | null>(null);
@@ -194,29 +197,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </Link>
 
           <nav className="flex flex-wrap items-center gap-1 md:flex-col md:items-stretch">
-            {nav.map((item) => {
-              const active = isActive(item.href, pathname);
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  aria-current={active ? "page" : undefined}
-                  className={`flex items-center gap-2.5 rounded-md px-3 py-1.5 text-sm font-medium md:py-2 ${
-                    active
-                      ? "bg-[var(--panacea-cyan-deep)] text-white"
-                      : "text-[var(--panacea-navy)] transition-colors hover:bg-[var(--panacea-tint)]"
-                  }`}
-                >
-                  <Icon
-                    size={17}
-                    aria-hidden
-                    className={active ? "shrink-0" : "shrink-0 text-[var(--panacea-cyan-deep)]"}
-                  />
-                  {item.label}
-                </Link>
-              );
-            })}
+            <Suspense fallback={null}>
+              <NavLinks nav={nav} />
+            </Suspense>
           </nav>
         </div>
       </aside>
@@ -227,7 +210,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <div className="min-w-0">
             {/* The page's main heading; patient records add the patient's name below. */}
             <h1 className="truncate text-base font-semibold text-[var(--panacea-navy)]">
-              {pageTitle(pathname)}
+              <Suspense fallback="Dashboard">
+                <PageHeading />
+              </Suspense>
             </h1>
             <p className="truncate text-xs text-[var(--panacea-ink-muted)]">
               {todayLabel}
@@ -254,6 +239,44 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       </div>
     </div>
   );
+}
+
+/** Nav links with their active state. Reads the pathname, so it must stay behind
+ *  a Suspense boundary — see the note in DashboardLayout. */
+function NavLinks({ nav }: { nav: { href: string; label: string; icon: LucideIcon }[] }) {
+  const pathname = usePathname();
+  return (
+    <>
+      {nav.map((item) => {
+        const active = isActive(item.href, pathname);
+        const Icon = item.icon;
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            aria-current={active ? "page" : undefined}
+            className={`flex items-center gap-2.5 rounded-md px-3 py-1.5 text-sm font-medium md:py-2 ${
+              active
+                ? "bg-[var(--panacea-cyan-deep)] text-white"
+                : "text-[var(--panacea-navy)] transition-colors hover:bg-[var(--panacea-tint)]"
+            }`}
+          >
+            <Icon
+              size={17}
+              aria-hidden
+              className={active ? "shrink-0" : "shrink-0 text-[var(--panacea-cyan-deep)]"}
+            />
+            {item.label}
+          </Link>
+        );
+      })}
+    </>
+  );
+}
+
+/** The page's heading, derived from the pathname. Same Suspense requirement. */
+function PageHeading() {
+  return <>{pageTitle(usePathname())}</>;
 }
 
 /** Initials button that opens a small menu with the user's name, role and sign out. */
