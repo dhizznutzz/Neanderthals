@@ -77,6 +77,19 @@ async function saveConversation(phone: string, state: State, context: Context): 
   if (error) console.error("[conversation] save failed", error.message);
 }
 
+/**
+ * Does this look like someone saying hello rather than answering a prompt?
+ *
+ * Real patients type "hii", "helloo", "Hey!" — an exact-match list sent one of
+ * them "No change made" mid-cancellation, which reads as the bot ignoring them.
+ * Punctuation is stripped and repeated letters are allowed.
+ */
+function isGreeting(input: string): boolean {
+  const t = input.replace(/[^a-z0-9]/g, "");
+  if (t === "menu" || t === "start" || t === "0") return true;
+  return /^h+i+$/.test(t) || /^h+e+y+$/.test(t) || /^h+e+l+o+$/.test(t);
+}
+
 function mainMenu(msg: Messages, clinicName: string): string {
   return render(msg.menu, { clinic_name: clinicName, contact: contactSentence() });
 }
@@ -138,7 +151,7 @@ export async function handleMessage(phone: string, rawText: string): Promise<str
   const settingsName = settings?.clinic_name ?? "Klinik Panacea Family Clinic";
 
   // Global escape hatches, valid from any state.
-  if (["menu", "hi", "hello", "start", "0", "hey"].includes(lower)) {
+  if (isGreeting(lower)) {
     await saveConversation(phone, "idle", {});
     return mainMenu(msg, settingsName);
   }

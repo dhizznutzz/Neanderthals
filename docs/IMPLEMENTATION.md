@@ -491,6 +491,37 @@ Real failures hit on this project, with the fix. Read this before debugging anyt
 
 ---
 
+### Phase 10 — Editable bot messages ✅ built
+
+Clinic staff can reword what patients receive on WhatsApp from **Admin → WhatsApp bot
+messages**, with no redeploy. This is separate from FAQ answers, which were already
+editable: this covers the bot's *own* voice — the menu, booking prompts, confirmations,
+queue updates, reminders and the hand-off acknowledgement.
+
+**The defaults live in code, not the database.** `lib/message-defaults.ts` holds all 19
+templates; `public.bot_messages` stores *overrides only*. `getMessages()` in
+`lib/messages.ts` merges them and falls back to the code default whenever a row is
+missing, blank, or the query fails. A patient can therefore never receive an empty
+message because of a database edit — the same reasoning as the non-AI fallback in
+`lib/ilmu.ts`.
+
+Clearing a box, or restoring the default wording, **deletes** the override rather than
+storing a blank.
+
+Placeholders use `{braces}` and are substituted by `render()`. An unknown placeholder is
+left visible rather than throwing, so a typo looks wrong to whoever typed it instead of
+breaking the bot. The editor shows each message's placeholders as click-to-insert chips,
+a live preview with sample values, and warns when an edit drops a placeholder.
+
+> **Two messages contain marker phrases that must survive editing.** `/api/staff` greps
+> `message_log` for `"Reminder:"` and `"How was your visit"` to tell which reminders and
+> feedback requests were already sent. The editor warns if an edit removes them. If you
+> add a message whose text another feature detects, declare it as `requires` in
+> `lib/message-defaults.ts`.
+
+Because `handleMessage` already awaited `getSettings()`, the messages fetch shares the
+same `Promise.all` and adds no extra round trip.
+
 ## 7. Repository layout
 
 ```
@@ -514,6 +545,8 @@ lib/
   supabase/client.ts                publishable key client — browser, singleton
   whatsapp.ts                       sendWhatsApp + normalisePhone
   conversation.ts                   the bot state machine
+  message-defaults.ts               all 19 message templates — pure, client-safe
+  messages.ts                       server-side loader: defaults + DB overrides
   clinic.ts                         settings, slot generation, booking
   queue.ts                          queue allocation, position, call next
   ilmu.ts                           FAQ answers with non-AI fallback
