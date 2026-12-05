@@ -78,7 +78,17 @@ export async function POST(req: Request): Promise<Response> {
 
   // 2. Verify the X-Hub-Signature-256 header against the raw body.
   const signature = req.headers.get("x-hub-signature-256");
-  if (!verifySignature(raw, signature)) {
+  const signatureOk = verifySignature(raw, signature);
+
+  // Observability: a silent 401 is indistinguishable from "Meta never called us",
+  // so record that a delivery arrived and whether it authenticated. No secrets and
+  // no message content are logged — only shapes and lengths.
+  console.log(
+    `[webhook] POST received bytes=${raw.length} hasSignature=${signature !== null} ` +
+      `appSecretSet=${Boolean(process.env.WA_APP_SECRET)} signatureOk=${signatureOk}`
+  );
+
+  if (!signatureOk) {
     return new Response("Invalid signature", {
       status: 401,
       headers: { "Content-Type": "text/plain" },
@@ -96,6 +106,13 @@ export async function POST(req: Request): Promise<Response> {
 
   // 4-7. Process messages; never let a thrown error escape as a 500.
   try {
+    const totalMessages = (payload.entry ?? []).reduce(
+      (n, e) =>
+        n + (e.changes ?? []).reduce((m, c) => m + (c.value?.messages?.length ?? 0), 0),
+      0
+    );
+    console.log(`[webhook] parsed messages=${totalMessages}`);
+
     for (const entry of payload.entry ?? []) {
       for (const change of entry.changes ?? []) {
         const value = change.value;
