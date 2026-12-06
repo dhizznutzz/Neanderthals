@@ -109,14 +109,18 @@ export async function bookSlot(
   }
 
   const slotMs = new Date(slotStartIso).getTime();
+  // A reminder already due at booking time is never sent: a same-day booking
+  // must not be told its appointment is "tomorrow".
+  const dueAt = (leadMs: number): string | null =>
+    slotMs - leadMs > Date.now() ? new Date(slotMs - leadMs).toISOString() : null;
   const { error } = await supabase.from("appointments").insert({
     patient_id: (patient as { id: string }).id,
     slot_start: slotStartIso,
     status: "booked",
     source: "whatsapp",
     visit_type: visitType,
-    reminder_24h_at: new Date(slotMs - 24 * 60 * 60 * 1000).toISOString(),
-    reminder_1h_at: new Date(slotMs - 60 * 60 * 1000).toISOString(),
+    reminder_24h_at: dueAt(24 * 60 * 60 * 1000),
+    reminder_1h_at: dueAt(60 * 60 * 1000),
   });
   if (error) {
     console.error("[clinic] appointment insert failed", error.message);

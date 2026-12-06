@@ -15,8 +15,19 @@ import { getMessages, render } from "@/lib/messages";
 interface DueRow {
   id: string;
   slot_start: string;
+  reminder_24h_at: string | null;
+  reminder_1h_at: string | null;
   patients: { name: string; phone: string } | null;
 }
+
+/**
+ * How late a reminder may still go out. Runs are every 15 minutes, so an on-time
+ * reminder is at most ~15 min past due; 30 leaves room for one missed run.
+ * Anything later is stale — the backlog from before the cron was switched on, or
+ * a cron outage — and is claimed without sending: "in about an hour" sent after
+ * the appointment is worse than no reminder.
+ */
+const MAX_LATE_MS = 30 * 60 * 1000;
 
 function authorised(req: Request): boolean {
   const secret = process.env.CRON_SECRET;
@@ -32,9 +43,10 @@ function authorised(req: Request): boolean {
 async function runReminders(
   column: "reminder_24h_at" | "reminder_1h_at",
   messageKey: "reminder_24h" | "reminder_1h"
-): Promise<number> {
+): Promise<{ sent: number; skipped: number }> {
   const supabase = createServerClient();
-  const now = new Date().toISOString();
+  const nowMs = Date.now();
+  const now = new Date(nowMs).toISOString();
 
   // One fetch per run, not per reminder.
   const [messages, settings] = await Promise.all([
@@ -45,7 +57,7 @@ async function runReminders(
 
   const { data, error } = await supabase
     .from("appointments")
-    .select("id, slot_start, patients ( name, phone )")
+    .select("id, slot_start, reminder_24h_at, reminder_1h_at, patients ( name, phone )")
     .lte(column, now)
     .not(column, "is", null)
     .in("status", ["booked", "confirmed"])
@@ -53,10 +65,11 @@ async function runReminders(
 
   if (error) {
     console.error(`[cron] query failed for ${column}`, error.message);
-    return 0;
+    return { sent: 0, skipped: 0 };
   }
 
   let sent = 0;
+  let skipped = 0;
   for (const row of (data ?? []) as unknown as DueRow[]) {
     // Claim first, send second. If the send fails the reminder is skipped rather
     // than retried forever; a duplicate reminder is worse than a missed one.
@@ -68,6 +81,14 @@ async function runReminders(
 
     if (claimError) {
       console.error("[cron] claim failed", claimError.message);
+      continue;
+    }
+
+    // Claimed either way, so a stale reminder is cleared once, not re-read every run.
+    const dueMs = new Date(row[column] as string).getTime();
+    const stale = nowMs - dueMs > MAX_LATE_MS || new Date(row.slot_start).getTime() <= nowMs;
+    if (stale) {
+      skipped += 1;
       continue;
     }
 
@@ -86,7 +107,7 @@ async function runReminders(
     sent += 1;
   }
 
-  return sent;
+  return { sent, skipped };
 }
 
 export async function GET(req: Request): Promise<Response> {
@@ -94,13 +115,15 @@ export async function GET(req: Request): Promise<Response> {
     return Response.json({ error: "unauthorised" }, { status: 401 });
   }
 
-  const sent24h = await runReminders("reminder_24h_at", "reminder_24h");
-  const sent1h = await runReminders("reminder_1h_at", "reminder_1h");
+  const day = await runReminders("reminder_24h_at", "reminder_24h");
+  const hour = await runReminders("reminder_1h_at", "reminder_1h");
 
   return Response.json({
     ok: true,
-    sent24h,
-    sent1h,
+    sent24h: day.sent,
+    sent1h: hour.sent,
+    skipped24h: day.skipped,
+    skipped1h: hour.skipped,
     ranAt: new Date().toISOString(),
   });
 }
