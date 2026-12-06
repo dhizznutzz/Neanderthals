@@ -98,12 +98,43 @@ function dateOptions(msg: Messages): string {
   return msg.ask_date;
 }
 
-/** Parse "1"/"2"/"3" or DD/MM into a KL calendar date, or null. */
+/**
+ * Days ahead of today for each way a patient might type a menu option.
+ *
+ * Patients type the label they see ("Today", "Tomorrow") as often as its
+ * number, so every label in the ask_date menu must be accepted here. Common
+ * short forms and the Malay words are included because patients use them too.
+ */
+const DAY_WORDS = new Map<string, number>([
+  ["1", 0],
+  ["today", 0],
+  ["tdy", 0],
+  ["hari ini", 0],
+  ["2", 1],
+  ["tomorrow", 1],
+  ["tomorow", 1],
+  ["tommorow", 1],
+  ["tommorrow", 1],
+  ["tmr", 1],
+  ["tmrw", 1],
+  ["esok", 1],
+  ["besok", 1],
+  ["3", 2],
+  ["day after tomorrow", 2],
+  ["the day after tomorrow", 2],
+  ["day after", 2],
+  ["lusa", 2],
+]);
+
+/** Parse a menu number, a menu label, or DD/MM into a KL calendar date, or null. */
 function parseDate(input: string): string | null {
   const today = klToday();
-  if (input === "1") return today;
-  if (input === "2") return klAddDays(today, 1);
-  if (input === "3") return klAddDays(today, 2);
+
+  // "Tomorrow!", "3.", "day  after tomorrow" all count: drop punctuation and
+  // squeeze spaces before looking the words up.
+  const words = input.replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+  const offset = DAY_WORDS.get(words);
+  if (offset !== undefined) return klAddDays(today, offset);
 
   const m = input.match(/^(\d{1,2})\s*[/-]\s*(\d{1,2})$/);
   if (!m) return null;
