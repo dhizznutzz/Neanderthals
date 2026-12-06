@@ -99,7 +99,7 @@ export default function AdminPage() {
 
   function setDay(day: string, field: "open" | "close", value: string) {
     if (!settings) return;
-    const current = settings.open_hours[day] ?? { open: "09:00", close: "21:00" };
+    const current = settings.open_hours[day] ?? { open: "08:00", close: "22:00" };
     setSettings({
       ...settings,
       open_hours: { ...settings.open_hours, [day]: { ...current, [field]: value } },
@@ -113,7 +113,7 @@ export default function AdminPage() {
       ...settings,
       open_hours: {
         ...settings.open_hours,
-        [day]: isClosed ? { open: "09:00", close: "21:00" } : null,
+        [day]: isClosed ? { open: "08:00", close: "22:00" } : null,
       },
     });
   }

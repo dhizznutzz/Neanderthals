@@ -216,7 +216,7 @@ export default function AppointmentsPage() {
                 <TableHead>Patient</TableHead>
                 <TableHead>Visit type</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead className="text-right">Actions (view,download,send reminder message)</TableHead>
+                <TableHead className="text-right">Actions </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

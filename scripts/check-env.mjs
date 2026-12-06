@@ -122,7 +122,7 @@ const has = (key) => {
 };
 
 console.log("");
-console.log("Klinik Panacea — environment check");
+console.log("Panacea Family Clinic — environment check");
 console.log(
   usedFiles.length > 0
     ? `Read: ${usedFiles.join(", ")} (plus any shell variables)`

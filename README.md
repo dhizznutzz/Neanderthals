@@ -1,6 +1,6 @@
-# Klinik Panacea — WhatsApp Bot + Clinic Web System
+# Panacea Family Clinic — WhatsApp Bot + Clinic Web System
 
-A WhatsApp bot for patients of Klinik Panacea Family Clinic (Kuala Lumpur) that handles appointment booking, reminders, walk-in queue position and FAQ answers. A web dashboard for clinic staff to manage bookings, view and add walk-ins, call the next patient in the queue, and edit admin settings and FAQs.
+A WhatsApp bot for patients of Panacea Family Clinic (Kuala Lumpur) that handles appointment booking, reminders, walk-in queue position and FAQ answers. A web dashboard for clinic staff to manage bookings, view and add walk-ins, call the next patient in the queue, and edit admin settings and FAQs.
 
 ## Stack
 

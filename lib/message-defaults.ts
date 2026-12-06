@@ -25,7 +25,7 @@ export interface MessageDef {
 }
 
 const CONTACT = "You can also reach our clerk on WhatsApp at +60173131830.";
-const CLINIC = "Klinik Panacea Family Clinic";
+const CLINIC = "Panacea Family Clinic";
 
 export const DEFAULTS: Record<string, MessageDef> = {
   menu: {
@@ -68,13 +68,22 @@ export const DEFAULTS: Record<string, MessageDef> = {
     sample: {},
     template: "What name should we put on the queue?",
   },
+  ask_visit_type: {
+    label: "What is the visit for?",
+    description: "After the patient chooses to book (and gives their name, if new).",
+    vars: ["options"],
+    sample: {
+      options: "1. Consultation\n2. Follow-up\n3. Vaccination\n4. Health screening\n5. Procedure",
+    },
+    template: "What is the visit for?\n\n{options}\n\nReply with a number.",
+  },
   booking_confirmed: {
     label: "Booking confirmed",
     description: "Immediately after an appointment is booked.",
-    vars: ["datetime"],
-    sample: { datetime: "Sat 6 Dec, 9:00 am" },
+    vars: ["visit_type", "datetime"],
+    sample: { visit_type: "Consultation", datetime: "Sat 6 Dec, 9:00 am" },
     template:
-      "Your appointment is confirmed for {datetime}.\n\nWe will remind you a day before " +
+      "Your appointment is confirmed for {datetime}.\nVisit type: {visit_type}.\n\nWe will remind you a day before " +
       "and an hour before. Send *menu* for other options.",
   },
   queue_next: {
@@ -194,7 +203,7 @@ export const DEFAULTS: Record<string, MessageDef> = {
     vars: ["name", "datetime"],
     sample: { name: "Aisyah", datetime: "Sat 6 Dec, 9:00 am" },
     template:
-      "{name}, your appointment at Klinik Panacea on {datetime} has been cancelled by the " +
+      "{name}, your appointment at Panacea Family Clinic on {datetime} has been cancelled by the " +
       "clinic. Send *1* to book another time.",
   },
 };

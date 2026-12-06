@@ -1,4 +1,4 @@
--- Klinik Panacea — WhatsApp Bot + Clinic Web System
+-- Panacea Family Clinic — WhatsApp Bot + Clinic Web System
 -- Phase 2: seed data (mock trial data only)
 -- Safe to re-run: every insert uses on conflict do nothing.
 -- No sensitive fields anywhere: patients are name + phone + appointment time only.
@@ -6,15 +6,15 @@
 insert into public.clinic_settings (id, clinic_name, open_hours, slot_minutes, max_per_slot)
 values (
   1,
-  'Klinik Panacea Family Clinic',
+  'Panacea Family Clinic',
   '{
-    "monday":    {"open": "09:00", "close": "21:00"},
-    "tuesday":   {"open": "09:00", "close": "21:00"},
-    "wednesday": {"open": "09:00", "close": "21:00"},
-    "thursday":  {"open": "09:00", "close": "21:00"},
-    "friday":    {"open": "09:00", "close": "21:00"},
-    "saturday":  {"open": "09:00", "close": "21:00"},
-    "sunday":    null
+    "monday":    {"open": "08:00", "close": "22:00"},
+    "tuesday":   {"open": "08:00", "close": "22:00"},
+    "wednesday": {"open": "08:00", "close": "22:00"},
+    "thursday":  {"open": "08:00", "close": "22:00"},
+    "friday":    {"open": "08:00", "close": "22:00"},
+    "saturday":  {"open": "08:00", "close": "22:00"},
+    "sunday":    {"open": "08:00", "close": "22:00"}
   }'::jsonb,
   15,
   1
@@ -38,7 +38,7 @@ on conflict (phone) do nothing;
 insert into public.faqs (question, answer, is_active)
 select v.question, v.answer, true
 from (values
-  ('What are your opening hours?', 'We are open Monday to Saturday, 9:00am to 9:00pm. We are closed on Sundays. (Placeholder answer to be replaced by the clinic.)'),
+  ('What are your opening hours?', 'We are open every day, Monday to Sunday, 8:00am to 10:00pm. (Placeholder answer to be replaced by the clinic.)'),
   ('How much is a consultation fee?', 'A standard consultation is RM30, subject to change. (Placeholder answer to be replaced by the clinic.)'),
   ('Which insurance panels do you accept?', 'We accept major panels; please contact us to confirm your provider. (Placeholder answer to be replaced by the clinic.)'),
   ('Do you accept walk-ins?', 'Yes, walk-ins are welcome. You can also join the queue via WhatsApp and we will alert you when your turn is near. (Placeholder answer to be replaced by the clinic.)'),

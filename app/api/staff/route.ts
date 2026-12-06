@@ -106,7 +106,7 @@ export async function POST(req: Request): Promise<Response> {
       if (result.ok && phone) {
         await sendWhatsApp(
           phone,
-          `${name}, you have been added to the walk-in queue at Klinik Panacea. ` +
+          `${name}, you have been added to the walk-in queue at Panacea Family Clinic. ` +
             `You are number ${result.number} with ${result.ahead} ahead of you.`
         );
       }

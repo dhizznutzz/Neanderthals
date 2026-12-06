@@ -15,7 +15,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Panacea Family Clinic",
   description:
-    "Appointment booking, walk-in queue and clinic management for Klinik Panacea Family Clinic, Kuala Lumpur.",
+    "Appointment booking, walk-in queue and clinic management for Panacea Family Clinic, Kuala Lumpur.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

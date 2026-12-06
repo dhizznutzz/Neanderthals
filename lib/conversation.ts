@@ -13,6 +13,7 @@ import {
 } from "@/lib/clinic";
 import { joinQueue, positionFor } from "@/lib/queue";
 import { answerQuestion } from "@/lib/ilmu";
+import { VISIT_TYPES, visitTypeLabel } from "@/components/appointment-status";
 import { getMessages, render, type Messages } from "@/lib/messages";
 import {
   contactSentence,
@@ -28,6 +29,7 @@ import {
 type State =
   | "idle"
   | "await_name"
+  | "book_visit"
   | "book_date"
   | "book_slot"
   | "faq"
@@ -38,6 +40,8 @@ interface Context {
   /** What to resume once a name has been collected. */
   intent?: "book" | "queue";
   name?: string;
+  /** appointments.visit_type value chosen in book_visit. */
+  visitType?: string;
   date?: string;
   slots?: string[];
   cancelId?: string;
@@ -92,6 +96,13 @@ function isGreeting(input: string): boolean {
 
 function mainMenu(msg: Messages, clinicName: string): string {
   return render(msg.menu, { clinic_name: clinicName, contact: contactSentence() });
+}
+
+const VISIT_TYPE_KEYS = Object.keys(VISIT_TYPES);
+
+function visitOptions(msg: Messages): string {
+  const options = VISIT_TYPE_KEYS.map((key, i) => `${i + 1}. ${VISIT_TYPES[key]}`).join("\n");
+  return render(msg.ask_visit_type, { options });
 }
 
 function dateOptions(msg: Messages): string {
@@ -179,7 +190,7 @@ export async function handleMessage(phone: string, rawText: string): Promise<str
     }),
     getMessages(),
   ]);
-  const settingsName = settings?.clinic_name ?? "Klinik Panacea Family Clinic";
+  const settingsName = settings?.clinic_name ?? "Panacea Family Clinic";
 
   // Global escape hatches, valid from any state.
   if (isGreeting(lower)) {
@@ -210,8 +221,18 @@ export async function handleMessage(phone: string, rawText: string): Promise<str
       if (context.intent === "queue") {
         return finishQueueJoin(msg, phone, text);
       }
-      await saveConversation(phone, "book_date", next);
-      return `Thank you, ${text}.\n\n${dateOptions(msg)}`;
+      await saveConversation(phone, "book_visit", next);
+      return `Thank you, ${text}.\n\n${visitOptions(msg)}`;
+    }
+
+    case "book_visit": {
+      const choice = Number.parseInt(lower, 10);
+      const visitType = VISIT_TYPE_KEYS[choice - 1];
+      if (!Number.isInteger(choice) || !visitType) {
+        return `Please reply with a number between 1 and ${VISIT_TYPE_KEYS.length}.\n\n${visitOptions(msg)}`;
+      }
+      await saveConversation(phone, "book_date", { ...context, visitType });
+      return dateOptions(msg);
     }
 
     case "book_date": {
@@ -245,7 +266,7 @@ export async function handleMessage(phone: string, rawText: string): Promise<str
         return msg.ask_name_booking;
       }
 
-      const result = await bookSlot(name, phone, slotStart);
+      const result = await bookSlot(name, phone, slotStart, context.visitType ?? null);
       if (!result.ok) {
         if (result.reason === "taken") {
           const fresh = await availableSlots(context.date ?? klToday());
@@ -261,7 +282,10 @@ export async function handleMessage(phone: string, rawText: string): Promise<str
       }
 
       await saveConversation(phone, "idle", {});
-      return render(msg.booking_confirmed, { datetime: formatKL(result.slotStart) });
+      return render(msg.booking_confirmed, {
+        datetime: formatKL(result.slotStart),
+        visit_type: visitTypeLabel(context.visitType) ?? "Appointment",
+      });
     }
 
     case "faq": {
@@ -296,8 +320,8 @@ export async function handleMessage(phone: string, rawText: string): Promise<str
           await saveConversation(phone, "await_name", { intent: "book" });
           return msg.ask_name_booking;
         }
-        await saveConversation(phone, "book_date", { name });
-        return dateOptions(msg);
+        await saveConversation(phone, "book_visit", { name });
+        return visitOptions(msg);
       }
 
       if (lower === "2") {

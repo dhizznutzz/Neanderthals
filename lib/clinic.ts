@@ -84,7 +84,8 @@ export type BookResult =
 export async function bookSlot(
   name: string,
   phone: string,
-  slotStartIso: string
+  slotStartIso: string,
+  visitType: string | null = null
 ): Promise<BookResult> {
   const settings = await getSettings();
   const supabase = createServerClient();
@@ -113,6 +114,7 @@ export async function bookSlot(
     slot_start: slotStartIso,
     status: "booked",
     source: "whatsapp",
+    visit_type: visitType,
     reminder_24h_at: new Date(slotMs - 24 * 60 * 60 * 1000).toISOString(),
     reminder_1h_at: new Date(slotMs - 60 * 60 * 1000).toISOString(),
   });

@@ -8,7 +8,7 @@ export default function Home() {
       {/* The logo carries the wordmark, so the page does not repeat it as text. */}
       <Image
         src="/logo.jpg"
-        alt="Klinik Panacea Family Clinic"
+        alt="Panacea Family Clinic"
         width={190}
         height={190}
         className="rounded-2xl shadow-sm"
@@ -29,7 +29,7 @@ export default function Home() {
       </Link>
 
       <p className="text-xs text-[var(--panacea-ink-muted)]">
-        Klinik Panacea system is running
+        Panacea Family Clinic system is running
       </p>
     </main>
   );

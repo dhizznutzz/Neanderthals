@@ -56,7 +56,7 @@ function initials(name: string | undefined): string {
   return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
 }
 
-/** Today's opening hours from clinic settings, e.g. "Open today 09:00–21:00". */
+/** Today's opening hours from clinic settings, e.g. "Open today 08:00–22:00". */
 function todayHoursLabel(openHours: Record<string, { open: string; close: string } | null>): string {
   const window = openHours[weekdayFor(klToday())];
   return window ? `Open today ${window.open}–${window.close}` : "Closed today";
@@ -148,7 +148,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <div className="max-w-md rounded-xl border border-[var(--panacea-line)] bg-white p-8 text-center shadow-sm">
           <Image
             src="/logo.jpg"
-            alt="Klinik Panacea"
+            alt="Panacea Family Clinic"
             width={64}
             height={64}
             className="mx-auto rounded-lg"
@@ -180,7 +180,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <Link href="/dashboard" className="flex items-center gap-2.5 md:px-1">
             <Image
               src="/logo.jpg"
-              alt="Klinik Panacea"
+              alt="Panacea Family Clinic"
               width={38}
               height={38}
               className="rounded-md"

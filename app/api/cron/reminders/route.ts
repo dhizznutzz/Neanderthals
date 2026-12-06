@@ -41,7 +41,7 @@ async function runReminders(
     getMessages(),
     getSettings().catch(() => null),
   ]);
-  const clinicName = settings?.clinic_name ?? "Klinik Panacea";
+  const clinicName = settings?.clinic_name ?? "Panacea Family Clinic";
 
   const { data, error } = await supabase
     .from("appointments")

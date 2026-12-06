@@ -92,7 +92,7 @@ export async function answerQuestion(question: string): Promise<FaqAnswer> {
           {
             role: "system",
             content:
-              "You are the WhatsApp assistant for Klinik Panacea Family Clinic in Kuala Lumpur. " +
+              "You are the WhatsApp assistant for Panacea Family Clinic in Kuala Lumpur. " +
               "Answer only from the FAQ list below, in at most three short sentences, in a warm plain tone. " +
               `If the FAQ list does not cover the question, reply with exactly the single word ${ESCALATE_TOKEN} and nothing else. ` +
               "Do the same for anything needing a human judgement, such as a complaint, a medical concern, " +

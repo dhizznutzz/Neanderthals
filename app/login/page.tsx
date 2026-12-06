@@ -43,7 +43,7 @@ export default function LoginPage() {
           <div className="flex flex-col items-center text-center">
             <Image
               src="/logo.jpg"
-              alt="Klinik Panacea Family Clinic"
+              alt="Panacea Family Clinic"
               width={132}
               height={132}
               className="rounded-xl"

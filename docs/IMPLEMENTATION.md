@@ -1,4 +1,4 @@
-# Klinik Panacea — Implementation Guide
+# Panacea Family Clinic — Implementation Guide
 
 How every external service is wired in, how each build phase fits together, and the
 specific traps that have already cost us time. Written for whoever picks this up next.
@@ -263,7 +263,7 @@ are bot plumbing reached only via the service role key, which bypasses RLS. RLS-
 no-policies denies all anon and authenticated access, which is exactly right. The Supabase
 advisor flags this as INFO — accepted, not a bug. Do not "fix" it by adding a policy.
 
-Seed data: clinic settings (Mon–Sat 09:00–21:00, Sunday closed, 15-minute slots,
+Seed data: clinic settings (open daily 08:00–22:00 including Sunday, 15-minute slots,
 `max_per_slot` 1), six mock patients on `+6011` numbers, five placeholder FAQs.
 
 **Done when:** the SQL runs cleanly on a fresh project.
