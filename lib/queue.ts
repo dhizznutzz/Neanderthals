@@ -21,21 +21,22 @@ export async function joinQueue(name: string, phone: string | null): Promise<Joi
   const supabase = createServerClient();
   const date = klToday();
 
-  if (phone) {
-    const { data: existing } = await supabase
-      .from("queue_entries")
-      .select("number")
-      .eq("queue_date", date)
-      .eq("phone", phone)
-      .eq("status", "waiting")
-      .maybeSingle();
-    if (existing) {
-      const number = (existing as { number: number }).number;
-      return { ok: false, reason: "already_waiting", number, ahead: await aheadOf(date, number) };
-    }
-  }
-
   for (let attempt = 0; attempt < 5; attempt += 1) {
+    // Checked on every attempt, not once: with the one-waiting-ticket-per-phone
+    // index (migration 005), a 23505 can also mean this phone's own concurrent
+    // message just took a number, and then the answer is that ticket.
+    if (phone) {
+      const existing = await waitingNumber(date, phone);
+      if (existing !== null) {
+        return {
+          ok: false,
+          reason: "already_waiting",
+          number: existing,
+          ahead: await aheadOf(date, existing),
+        };
+      }
+    }
+
     const { data: last } = await supabase
       .from("queue_entries")
       .select("number")
@@ -71,22 +72,60 @@ async function aheadOf(date: string, number: number): Promise<number> {
   return count ?? 0;
 }
 
-export async function positionFor(
-  phone: string
-): Promise<{ number: number; ahead: number } | null> {
+/**
+ * The number this phone is waiting on today, or null.
+ *
+ * Not maybeSingle(): that errors when two rows match, the error was ignored,
+ * and "error" read as "not in the queue" — so one duplicate ticket made every
+ * later "2" create another. The earliest waiting ticket is the one that counts.
+ */
+async function waitingNumber(date: string, phone: string): Promise<number | null> {
   const supabase = createServerClient();
-  const date = klToday();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("queue_entries")
     .select("number")
     .eq("queue_date", date)
     .eq("phone", phone)
     .eq("status", "waiting")
-    .maybeSingle();
-  if (!data) return null;
+    .order("number", { ascending: true })
+    .limit(1);
+  if (error) throw new Error(`[queue] lookup failed: ${error.message}`);
+  return (data?.[0] as { number: number } | undefined)?.number ?? null;
+}
 
-  const number = (data as { number: number }).number;
-  return { number, ahead: await aheadOf(date, number) };
+export type TodayTicket =
+  | { status: "waiting"; number: number; ahead: number }
+  | { status: "called"; number: number; name: string }
+  | { status: "closed"; number: number }
+  | null;
+
+/**
+ * Where this phone stands in today's queue, whatever the ticket's status.
+ *
+ * "2" means "join, or tell me where I am". Looking only at waiting tickets made
+ * a patient who had just been called, or whose ticket staff had closed, get a
+ * brand-new number at the back when all they wanted was their position.
+ */
+export async function todayTicketFor(phone: string): Promise<TodayTicket> {
+  const supabase = createServerClient();
+  const date = klToday();
+  const { data, error } = await supabase
+    .from("queue_entries")
+    .select("number, name, status")
+    .eq("queue_date", date)
+    .eq("phone", phone)
+    .order("number", { ascending: true });
+  if (error) throw new Error(`[queue] lookup failed: ${error.message}`);
+
+  const rows = (data ?? []) as { number: number; name: string; status: string }[];
+  const waiting = rows.find((r) => r.status === "waiting");
+  if (waiting) {
+    return { status: "waiting", number: waiting.number, ahead: await aheadOf(date, waiting.number) };
+  }
+  const called = rows.findLast((r) => r.status === "called");
+  if (called) return { status: "called", number: called.number, name: called.name };
+  const last = rows.at(-1);
+  return last ? { status: "closed", number: last.number } : null;
 }
 
 export interface CallNextResult {

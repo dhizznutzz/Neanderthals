@@ -11,7 +11,7 @@ import {
   patientName,
   upcomingFor,
 } from "@/lib/clinic";
-import { joinQueue, positionFor } from "@/lib/queue";
+import { joinQueue, todayTicketFor } from "@/lib/queue";
 import { answerQuestion } from "@/lib/ilmu";
 import { VISIT_TYPES, visitTypeLabel } from "@/components/appointment-status";
 import { getMessages, render, type Messages } from "@/lib/messages";
@@ -325,17 +325,29 @@ export async function handleMessage(phone: string, rawText: string): Promise<str
       }
 
       if (lower === "2") {
-        const existing = await positionFor(phone);
-        if (existing) {
+        // "2" is both "join" and "where am I?" (queue_joined tells patients to
+        // send 2 to check), so what it does depends on today's ticket — read
+        // from the queue itself, never from conversation state.
+        const ticket = await todayTicketFor(phone);
+        if (ticket?.status === "waiting") {
           await saveConversation(phone, "idle", {});
-          return queuePositionMessage(msg, existing.number, existing.ahead);
+          return queuePositionMessage(msg, ticket.number, ticket.ahead);
+        }
+        if (ticket?.status === "called") {
+          await saveConversation(phone, "idle", {});
+          return render(msg.queue_called, { name: ticket.name, number: ticket.number });
         }
         const name = await patientName(phone);
         if (!name) {
           await saveConversation(phone, "await_name", { intent: "queue" });
           return msg.ask_name_queue;
         }
-        return finishQueueJoin(msg, phone, name);
+        const reply = await finishQueueJoin(msg, phone, name);
+        // Their earlier ticket was closed (seen, or skipped). Say so, or a new
+        // number looks like the bot lost the old one.
+        return ticket?.status === "closed"
+          ? `Your earlier queue number ${ticket.number} today has been closed, so here is a new number.\n\n${reply}`
+          : reply;
       }
 
       if (lower === "3") {
